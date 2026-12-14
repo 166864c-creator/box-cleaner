@@ -1,0 +1,48 @@
+name: build-apk
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+      - name: Build APK
+        run: gradle :app:assembleRelease --console=plain
+      - name: Collect APK
+        run: |
+          APK=$(find app/build/outputs -name '*.apk' | head -1)
+          echo "APK=$APK"
+          cp "$APK" box-cleaner.apk
+          ls -lh box-cleaner.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: box-cleaner
+          path: box-cleaner.apk
+      - name: Publish release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0 box-cleaner.apk --title "盒子清理 1.0" --notes "机顶盒垃圾清理：真扫描、一键清理删完复扫验证、大文件、软件占用排行。天空蓝大字，遥控器操作。无联网、无广告。" || gh release upload v1.0 box-cleaner.apk --clobber
+      - name: Commit APK back to repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add box-cleaner.apk
+          git commit -m "APK [skip ci]" || echo "nothing to commit"
+          git push
